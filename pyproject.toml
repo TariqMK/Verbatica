@@ -8,12 +8,14 @@ name = "verbatica"
 dynamic = ["version"]
 description = "Transcribe audio and video files locally with Whisper models (faster-whisper)."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 dependencies = [
     "faster-whisper",
     # faster-whisper 1.2.1 passes av.open(metadata_errors=...), which PyAV 19 removed.
     "av<19",
     "PyQt6",
+    # Checks HTTPS certificates with the operating system's verifier. Needs Python 3.10.
+    "truststore>=0.10",
 ]
 
 [project.optional-dependencies]

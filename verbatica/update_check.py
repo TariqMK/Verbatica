@@ -10,6 +10,7 @@ import urllib.request
 from dataclasses import dataclass
 
 from verbatica import APP_NAME, REPOSITORY, __version__
+from verbatica.certificates import certificate_message, is_certificate_error, ssl_context
 
 LATEST_URL = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
 RELEASES_PAGE = f"https://github.com/{REPOSITORY}/releases"
@@ -80,7 +81,7 @@ def check(current: str = __version__) -> UpdateInfo:
         headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_S, context=ssl_context()) as response:
             raw = response.read()
     except urllib.error.HTTPError as error:
         if error.code == 404:
@@ -89,6 +90,8 @@ def check(current: str = __version__) -> UpdateInfo:
             raise UpdateError("GitHub limits how often it can be checked. Try again in an hour.") from error
         raise UpdateError(f"GitHub answered with error {error.code}. Try again later.") from error
     except (urllib.error.URLError, TimeoutError, OSError) as error:
+        if is_certificate_error(error):
+            raise UpdateError(certificate_message("GitHub")) from error
         reason = getattr(error, "reason", error)
         raise UpdateError(f"Can't reach GitHub: {reason}. Check the internet connection.") from error
     try:

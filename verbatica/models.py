@@ -16,6 +16,8 @@ from pathlib import Path
 
 from PyQt6.QtCore import QThread, pyqtSignal
 
+from verbatica.certificates import certificate_message, is_certificate_error, ssl_context
+
 log = logging.getLogger(__name__)
 
 HF_BASE = "https://huggingface.co"
@@ -132,6 +134,17 @@ def file_url(info: ModelInfo, file_name: str) -> str:
     return f"{HF_BASE}/{info.repo}/resolve/{info.revision}/{file_name}"
 
 
+def fetch(url: str, path: Path, on_received, chunk_size: int = 64 * 1024) -> None:
+    """Save a URL to a file, calling on_received with the number of bytes so far.
+    urllib's urlretrieve can't be given an SSL context, so it isn't used."""
+    received = 0
+    with urllib.request.urlopen(url, context=ssl_context()) as response, open(path, "wb") as f:
+        while chunk := response.read(chunk_size):
+            f.write(chunk)
+            received += len(chunk)
+            on_received(received)
+
+
 def file_sha256(path, chunk_size: int = 1024 * 1024) -> str:
     digest = hashlib.sha256()
     with open(path, "rb") as f:
@@ -224,7 +237,8 @@ class ModelDownloadWorker(QThread):
             write_verified(folder, info)
         except Exception as e:
             log.exception("Model %s: download failed", self.model_name)
-            self.error.emit(f"Download failed: {e}")
+            reason = certificate_message("Hugging Face") if is_certificate_error(e) else e
+            self.error.emit(f"Download failed: {reason}")
             return
 
         self.status.emit("Loading")
@@ -254,8 +268,8 @@ class ModelDownloadWorker(QThread):
             target = folder / name
             part_path = target.with_name(name + ".part")
 
-            def report_progress(block_num, block_size, _total_size, done_before=done_before, size=size):
-                downloaded = done_before + min(block_num * block_size, size)
+            def report_progress(received, done_before=done_before, size=size):
+                downloaded = done_before + min(received, size)
                 percent = int(downloaded / total * 100) if total else 100
                 if percent == last_percent[0]:
                     return  # only update the UI when the percentage changes
@@ -267,7 +281,7 @@ class ModelDownloadWorker(QThread):
                 start = time.perf_counter()
                 log.info("Downloading %s/%s (%d bytes) from %s", info.repo, name, size,
                          urllib.parse.urlsplit(HF_BASE).netloc or HF_BASE)
-                urllib.request.urlretrieve(file_url(info, name), str(part_path), reporthook=report_progress)
+                fetch(file_url(info, name), part_path, report_progress)
                 log.info("Downloaded %s in %.1f s", name, time.perf_counter() - start)
                 self.status.emit(f"Checking {name}")
                 if part_path.stat().st_size != size or file_sha256(part_path) != sha256:

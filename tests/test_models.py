@@ -1,8 +1,12 @@
 """Tests for downloading, verifying and loading model folders."""
 
 import hashlib
+import ssl
+import urllib.error
+import urllib.request
 
 import pytest
+import truststore
 from conftest import collect
 
 from verbatica import models
@@ -60,6 +64,35 @@ def test_download_verifies_and_loads_in_worker(tmp_path, fake_hub, fake_whisper)
         assert (folder / file_name).read_bytes() == data
     assert not list(folder.glob("*.part"))
     assert results["progress"][-1] == (100,)
+
+
+def test_every_download_uses_the_system_certificate_check(tmp_path, fake_hub, fake_whisper, monkeypatch):
+    contexts = []
+    real = urllib.request.urlopen
+
+    def recording_urlopen(*args, **kwargs):
+        contexts.append(kwargs.get("context"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(urllib.request, "urlopen", recording_urlopen)
+    results = run_model_worker(tmp_path / "models")
+    assert len(results["model_loaded"]) == 1
+    assert len(contexts) == len(FILES)
+    for context in contexts:
+        assert isinstance(context, truststore.SSLContext)
+        assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
+
+
+def test_certificate_failure_has_its_own_message(tmp_path, fake_hub, fake_whisper, monkeypatch):
+    def fail(*args, **kwargs):
+        raise urllib.error.URLError(ssl.SSLCertVerificationError("unable to get issuer certificate"))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fail)
+    results = run_model_worker(tmp_path / "models")
+    assert results["model_loaded"] == []
+    assert results["error"] == [(
+        "Download failed: Can't check Hugging Face's security certificate. Check the computer's date and time, "
+        "and any antivirus or VPN that inspects web traffic.",)]
 
 
 def test_interrupted_download_resumes_missing_files_only(tmp_path, fake_hub, fake_whisper):

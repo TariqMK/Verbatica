@@ -175,7 +175,7 @@ Building the app yourself or changing it? Everything you need is below.
 <details>
 <summary><strong>Run from source</strong></summary>
 
-You need Python 3.9 or later.
+You need Python 3.10 or later.
 
 1. Clone this repository and open a terminal in its folder.
 2. Create a virtual environment: `python3 -m venv .venv`
@@ -213,6 +213,7 @@ It downloads the tiny model (75 MB) and transcribes copies of the sample in a ne
 The app runs Whisper models with [faster-whisper](https://github.com/SYSTRAN/faster-whisper), which uses the CTranslate2 engine instead of PyTorch. The models are OpenAI's Whisper models, converted by SYSTRAN, and pinned to an exact version on Hugging Face. Accuracy is about the same as OpenAI's own package. The app is smaller, uses about half the memory, and needs no ffmpeg. Audio decoding is built in.
 
 - Each model file is downloaded to a `.part` file, checked against its SHA256 checksum, and only then given its real name.
+- Model downloads and the update check use the operating system's own certificate check, as a browser does.
 - Each recording is decoded once. The same audio draws the waveform and goes to the model.
 - Silence is found with a voice activity detection model (Silero VAD) and skipped.
 

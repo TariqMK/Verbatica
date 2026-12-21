@@ -1,9 +1,11 @@
 """Tests for the manual update check. The GitHub request is stubbed; no network is used."""
 
 import io
+import ssl
 import urllib.error
 
 import pytest
+import truststore
 
 from verbatica import update_check as uc
 
@@ -66,6 +68,9 @@ def http_error(code):
     (http_error(429), "GitHub limits how often it can be checked. Try again in an hour."),
     (http_error(500), "GitHub answered with error 500. Try again later."),
     (urllib.error.URLError("no route"), "Can't reach GitHub: no route. Check the internet connection."),
+    (urllib.error.URLError(ssl.SSLCertVerificationError("unable to get issuer certificate")),
+     "Can't check GitHub's security certificate. Check the computer's date and time, "
+     "and any antivirus or VPN that inspects web traffic."),
     (TimeoutError("timed out"), "Can't reach GitHub: timed out. Check the internet connection."),
 ])
 def test_error_messages(monkeypatch, error, message):
@@ -87,7 +92,8 @@ def test_request_sends_only_user_agent_and_accept(monkeypatch):
         def __exit__(self, *exc):
             return False
 
-    def fake_urlopen(request, timeout):
+    def fake_urlopen(request, timeout, context=None):
+        sent["context"] = context
         sent["url"], sent["headers"], sent["timeout"] = request.full_url, dict(request.header_items()), timeout
         sent["method"], sent["data"] = request.get_method(), request.data
         return Response(b'{"tag_name": "v2.0.0", "html_url": "https://github.com/x"}')
@@ -98,6 +104,9 @@ def test_request_sends_only_user_agent_and_accept(monkeypatch):
     assert sent["url"] == "https://api.github.com/repos/TariqMK/Verbatica/releases/latest"
     assert sent["method"] == "GET" and sent["data"] is None and sent["timeout"] == 10.0
     assert set(sent["headers"]) == {"User-agent", "Accept"}
+    # The operating system checks the certificate, and checking is fully on.
+    assert isinstance(sent["context"], truststore.SSLContext)
+    assert sent["context"].verify_mode == ssl.CERT_REQUIRED and sent["context"].check_hostname
 
 
 def test_garbage_body(monkeypatch):
